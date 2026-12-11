@@ -46,56 +46,93 @@ namespace MavLinkSharp
         {
             foreach (var (name, dialect) in dialects)
             {
-                // Enums
-                var enums = dialect.Enums.FindAll(x => x.Name != "MAV_CMD");
+                AddDialect(dialect);
+            }
+        }
 
-                foreach (var @enum in enums)
+        /// <summary>
+        /// Adds a parsed dialect's enums, commands, and messages to this metadata set.
+        /// </summary>
+        /// <param name="dialect">The dialect to add.</param>
+        public void AddDialect(MavLink dialect)
+        {
+            // Enums
+            var enums = dialect.Enums.FindAll(x => x.Name != "MAV_CMD");
+
+            foreach (var @enum in enums)
+            {
+                EnumsDictionary[@enum.Name] = @enum;
+            }
+
+            // Commands
+            var cmds = dialect.Enums.FindAll(x => x.Name == "MAV_CMD");
+
+            foreach (var cmd in cmds)
+            {
+                foreach (var entry in cmd.Entries)
                 {
-                    EnumsDictionary[@enum.Name] = @enum;
+                    CommandsDictionary[entry.Value] = entry;
                 }
+            }
 
-                // Commands
-                var cmds = dialect.Enums.FindAll(x => x.Name == "MAV_CMD");
+            // Messages
+            foreach (var message in dialect.Messages)
+            {
+                AddMessage(message);
+            }
+        }
 
-                foreach (var cmd in cmds)
+        /// <summary>
+        /// Adds or replaces a message definition, computing field layout and CRC metadata.
+        /// </summary>
+        /// <param name="message">The message definition to add.</param>
+        public void AddMessage(Message message)
+        {
+            message.PayloadLength = 0;
+            message.MaxPayloadLength = 0;
+            foreach (var field in message.Fields)
+            {
+                field.SetDataType();
+                field.SetOrdinal();
+                field.SetLength();
+
+                if (!field.Extended)
                 {
-                    foreach (var entry in cmd.Entries)
-                    {
-                        CommandsDictionary[entry.Value] = entry;
-                    }
+                    message.PayloadLength += field.Length;
                 }
+                message.MaxPayloadLength += field.Length;
+            }
 
-                // Messages
-                foreach (var message in dialect.Messages)
+            message.SetOrderedFields();
+
+            int currentOffset = 0;
+            foreach (var field in message.OrderedFields)
+            {
+                field.Offset = currentOffset;
+                currentOffset += field.Length;
+            }
+
+            message.SetCrcExtra();
+
+            MessagesDictionary[message.Id] = message;
+        }
+
+        /// <summary>
+        /// Adds or replaces an enum definition.
+        /// </summary>
+        /// <param name="enumDef">The enum definition to add.</param>
+        public void AddEnum(Enum enumDef)
+        {
+            if (enumDef.Name == "MAV_CMD")
+            {
+                foreach (var entry in enumDef.Entries)
                 {
-                    message.PayloadLength = 0;
-                    message.MaxPayloadLength = 0;
-                    foreach (var field in message.Fields)
-                    {
-                        field.SetDataType();
-                        field.SetOrdinal();
-                        field.SetLength();
-
-                        if (!field.Extended)
-                        {
-                            message.PayloadLength += field.Length;
-                        }
-                        message.MaxPayloadLength += field.Length;
-                    }
-
-                    message.SetOrderedFields();
-
-                    int currentOffset = 0;
-                    foreach (var field in message.OrderedFields)
-                    {
-                        field.Offset = currentOffset;
-                        currentOffset += field.Length;
-                    }
-
-                    message.SetCrcExtra();
-
-                    MessagesDictionary[message.Id] = message;
+                    CommandsDictionary[entry.Value] = entry;
                 }
+            }
+            else
+            {
+                EnumsDictionary[enumDef.Name] = enumDef;
             }
         }
     }

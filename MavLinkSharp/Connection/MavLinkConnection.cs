@@ -51,11 +51,7 @@ namespace MavLinkSharp.Connection
     /// Handles frame parsing, automatic sequence numbering, heartbeats, reconnection,
     /// and typed message handlers.
     /// </summary>
-#if NETSTANDARD2_0
-    public class MavLinkConnection : IDisposable
-#else
     public class MavLinkConnection : IAsyncDisposable, IDisposable
-#endif
     {
         private readonly ITransport _transport;
         private readonly ConnectionOptions _options;

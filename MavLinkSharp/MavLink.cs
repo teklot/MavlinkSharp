@@ -73,6 +73,14 @@ namespace MavLinkSharp
         }
 
         /// <summary>
+        /// Initializes the global default context using a compile-time generated dialect.
+        /// </summary>
+        public static void Initialize(IMavLinkGeneratedDialect dialect, params uint[] messageIds)
+        {
+            MavLinkContext.Default.Initialize(dialect, messageIds);
+        }
+
+        /// <summary>
         /// Include message IDs for parsing in the default context.
         /// </summary>
         public static void IncludeMessages(params uint[] messageIds)

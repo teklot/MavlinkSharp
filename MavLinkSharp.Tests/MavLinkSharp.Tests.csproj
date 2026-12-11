@@ -26,6 +26,12 @@
   <ItemGroup>
     <ProjectReference Include="..\MavLinkSharp\MavLinkSharp.csproj" />
     <ProjectReference Include="..\MavLinkSharp.Cli\MavLinkSharp.Cli.csproj" />
+    <ProjectReference Include="..\MavLinkSharp.Generators\MavLinkSharp.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <AdditionalFiles Include="..\MavLinkSharp\Dialects\minimal.xml" />
+    <AdditionalFiles Include="..\MavLinkSharp\Dialects\common.xml" MavLinkDialect="true" ClassName="Common" Namespace="MavLinkSharp.Generated" />
   </ItemGroup>
 
 </Project>

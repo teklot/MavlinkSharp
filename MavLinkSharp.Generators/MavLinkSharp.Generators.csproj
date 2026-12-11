@@ -1,0 +1,35 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <Title>MAVLinkSharp Generators</Title>
+    <Description>Roslyn source generator for MavLinkSharp that produces AOT-safe, zero-reflection MAVLink message bindings from dialect XML.</Description>
+    <IncludeBuildOutput>false</IncludeBuildOutput>
+    <EnforceExtendedAnalyzerRules>true</EnforceExtendedAnalyzerRules>
+    <PackageId>MavLinkSharp.Generators</PackageId>
+	<PackageReadmeFile>README.md</PackageReadmeFile>
+	<PackageLicenseFile>LICENSE</PackageLicenseFile>
+	<PackageTags>
+		MAVLink;MavLinkSharp;source-generator;roslyn;roslyn-generator;incremental-generator;analyzer;
+		codegen;AOT;NativeAOT;trim-safe;dialect;drone;UAV;ArduPilot;PX4;telemetry;dotnet;csharp
+	</PackageTags>
+	<PackageReleaseNotes>
+		- Roslyn source generator for typed MAVLink bindings from dialect XML.
+		- AOT-safe, zero-reflection generated encode/decode path.
+		- Generated enums/MAV_CMD and dialect metadata registration for MavLinkSharp.
+	</PackageReleaseNotes>
+	<PackageProjectUrl>https://github.com/teklot/mavlinksharp</PackageProjectUrl>
+	<RepositoryUrl>https://github.com/teklot/mavlinksharp.git</RepositoryUrl>
+	<RepositoryType>git</RepositoryType>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="4.11.0" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.CodeAnalysis.Analyzers" Version="3.11.0" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="$(OutputPath)\$(AssemblyName).dll" Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false" />
+    <None Include="build\MavLinkSharp.Generators.props" Pack="true" PackagePath="build;buildTransitive" Visible="false" />
+    <None Include="_._" Pack="true" PackagePath="lib/netstandard2.0" Visible="false" />
+  </ItemGroup>
+</Project>

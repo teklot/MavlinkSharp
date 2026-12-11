@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
 	<PropertyGroup>
-		<TargetFrameworks>netstandard2.0;net10.0</TargetFrameworks>
+		<TargetFramework>net10.0</TargetFramework>
 		<GenerateDocumentationFile>true</GenerateDocumentationFile>
 		<Title>MAVLinkSharp</Title>
 		<Description>MavlinkSharp is a lightweight .NET library for parsing MAVLink v1/v2 raw messages using standard or custom dialects. It is extremely fast, flexible, and easy to use, and also provides tools for constructing and encoding MAVLink packets for transmission over any communication protocol.</Description>
@@ -16,16 +16,14 @@
 			protocol-parser;ground-control-station;flight-controller;
 			serial-communication;udp-telemetry
 		</PackageTags>
+		<PackageReleaseNotes>
+			- Added optional Roslyn source generator (MavLinkSharp.Generators) for compile-time MAVLink message bindings with AOT-safe, zero-reflection generated path.
+			- Added additive generated-dialect interop (IMavLinkGeneratedDialect / MavLink.Initialize/Register) while keeping runtime XML dialect loading as the default.
+			- Target framework updated to net10.0 (.NET 10+).
+		</PackageReleaseNotes>
 		<PackageProjectUrl>https://github.com/teklot/mavlinksharp</PackageProjectUrl>
 		<RepositoryUrl>https://github.com/teklot/mavlinksharp.git</RepositoryUrl>
 		<RepositoryType>git</RepositoryType>
-	</PropertyGroup>
-
-	<PropertyGroup Condition="'$(Configuration)' == 'Release'">
-		<PackageReleaseNotes>
-			- Added extended parameter protocol support (PARAM_EXT_*): string and 64-bit parameter values with typed MavParamExtValue (Get&lt;T&gt;/Create&lt;T&gt;), ParameterExtCache, and download/read/set operations with timeout and retry, including PARAM_ACK_IN_PROGRESS handling.
-			- Added parameter transactions (MAV_CMD_PARAM_TRANSACTION): BeginTransactionAsync, CommitTransactionAsync, CancelTransactionAsync, SetParameterTransactionalAsync, and SetExtParameterTransactionalAsync for atomic multi-step parameter writes.
-		</PackageReleaseNotes>
 	</PropertyGroup>
 
 	<ItemGroup>
@@ -35,17 +33,6 @@
 			<PackageCopyToOutput>true</PackageCopyToOutput>
 			<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
 		</Content>
-	</ItemGroup>
-
-	<ItemGroup Condition="'$(TargetFramework)' == 'netstandard2.0'">
-		<PackageReference Include="System.Memory" Version="4.6.3" />
-		<PackageReference Include="System.IO.Pipelines" Version="5.0.2" />
-		<PackageReference Include="System.Buffers" Version="4.6.1" />
-		<PackageReference Include="System.Threading.Tasks.Extensions" Version="4.6.0" />
-	</ItemGroup>
-
-	<ItemGroup Condition="'$(TargetFramework)' == 'net10.0'">
-		<PackageReference Include="System.IO.Pipelines" Version="10.0.7" />
 	</ItemGroup>
 
 	<ItemGroup>

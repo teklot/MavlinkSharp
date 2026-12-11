@@ -3,11 +3,11 @@
 [![CI](https://github.com/teklot/MavLinkSharp/actions/workflows/ci.yml/badge.svg)](https://github.com/teklot/MavLinkSharp/actions/workflows/ci.yml)
 [![NuGet Version](https://img.shields.io/nuget/v/MavLinkSharp)](https://www.nuget.org/packages/MavLinkSharp/)
 [![NuGet Downloads](https://img.shields.io/nuget/dt/MavLinkSharp)](https://www.nuget.org/packages/MavLinkSharp/)
-[![.NET](https://img.shields.io/badge/.NET-net10.0%20%7C%20netstandard2.0-blue)](https://dotnet.microsoft.com/)
+[![.NET](https://img.shields.io/badge/.NET-10%2B-blue)](https://dotnet.microsoft.com/)
 [![License](https://img.shields.io/github/license/teklot/MavLinkSharp)](LICENSE)
 [![Docs](https://img.shields.io/badge/docs-MavLinkSharp-blue)](https://teklot.github.io/MavlinkSharp/)
 
-MavLinkSharp is a lightweight, high-performance .NET library for parsing and sending [MAVLink](https://mavlink.io/) v1/v2 protocol messages from drones, UAVs, and robots — ArduPilot, PX4, and any MAVLink-compatible vehicle, from aircraft and ground rovers to marine vessels. It parses [MAVLink XML dialects](https://mavlink.io/en/guide/xml_schema.html) **at runtime**, so there's **no code generation** — drop in a dialect, call `MavLink.Initialize()`, and start parsing telemetry immediately. It also encodes and sends MAVLink packets over serial, UDP, TCP, or any other transport, and ships high-level Command and Mission Protocol APIs with built-in timeout and retry.
+MavLinkSharp is a lightweight, high-performance .NET library for parsing and sending [MAVLink](https://mavlink.io/) v1/v2 protocol messages from drones, UAVs, and robots - ArduPilot, PX4, and any MAVLink-compatible vehicle, from aircraft and ground rovers to marine vessels. It supports two paths: **runtime XML dialect loading** (default, no codegen) and an optional **Roslyn source generator** for typed, AOT-safe bindings. In runtime mode, drop in a dialect, call `MavLink.Initialize()`, and start parsing telemetry immediately. It also encodes and sends MAVLink packets over serial, UDP, TCP, or any other transport, and ships high-level Command and Mission Protocol APIs with built-in timeout and retry.
 
 MAVLink powers far more than aerospace: it's the backbone of **robotics, precision agriculture, environmental monitoring, surveying & inspection, marine robotics, logistics, and autonomous systems** across air, ground, and sea. Wherever there's a remote vehicle or autonomous machine producing telemetry, MavLinkSharp gives .NET developers a fast, reliable way to talk to it.
 
@@ -77,14 +77,16 @@ See [the CLI documentation](https://teklot.github.io/MavlinkSharp/cli.html) for 
 
 ## Supported Frameworks
 
-`MavLinkSharp` is a **multi-targeted** library supporting:
-- **.NET 10+**: Optimized for maximum performance and **Native AOT** compatibility.
-- **.NET Standard 2.0**: Providing broad compatibility across legacy .NET platforms, including .NET Framework.
+- **`MavLinkSharp` (runtime):** targets **.NET 10+** (`net10.0`).
+- **`MavLinkSharp.Generators` (optional source generator):** targets **netstandard2.0** because Roslyn analyzers/source generators run in the compiler/IDE host. This is expected; it does not make your app target netstandard2.0.
 
-### Modern .NET Features (10+):
-*   **Native AOT Ready**: Uses a high-performance `XmlReader` parser instead of `XmlSerializer` to ensure zero reflection during initialization.
-*   **High Performance**: Leverages modern hardware intrinsics and `Span<T>` for bit-manipulation.
-*   **IsAotCompatible**: Fully compatible with trimmed and AOT-compiled applications.
+> **Note:** MavLinkSharp v2.0+ targets .NET 10+. If you need support for .NET 8, .NET Standard 2.0, or .NET Framework, use a **v1.x** version of MavLinkSharp.
+
+### Modern .NET Features
+*   **Runtime XML loading (default):** reflection-free XML dialect parsing (no `XmlSerializer`), with `<include>` support.
+*   **Generated bindings (optional):** typed, precomputed-offset, span-based encode/decode for AOT/trimmed scenarios.
+*   **High Performance**: Uses `Span<T>`/`BinaryPrimitives` and pipelined parsing.
+*   **IsAotCompatible**: Designed for trimmed and NativeAOT-compiled applications.
 
 ## Getting Started
 
@@ -144,6 +146,57 @@ MavLink.Initialize("path-to/my-custom-dialect.xml");
 If your custom dialect includes other dialects, `MavLinkSharp` will automatically load them recursively as specified in your custom XML file.
 
 > **💡 Tip:** Need to support a new vehicle type? Just drop its `vehicle.xml` dialect file into your project and call `MavLink.Initialize("vehicle.xml")`. No code generation step, no build-time tools, no manual mapping.
+
+### Generated Bindings (Optional, v2.0)
+
+For typed, AOT-safe, zero-reflection message access, use the optional Roslyn source generator package `MavLinkSharp.Generators`.
+
+- **Runtime library:** `MavLinkSharp` targets `net10.0` (.NET 10+).
+- **Generator package:** `MavLinkSharp.Generators` targets `netstandard2.0` because Roslyn analyzers/source generators are loaded by the compiler/IDE host. This is normal for analyzers and does **not** require your app to target `netstandard2.0`; the generated C# compiles into your .NET 10+ project.
+
+Add the generator and provide dialect XML files as `AdditionalFiles`. If a dialect uses `<include>`, include those XML files as `AdditionalFiles` too (the generator does not read files from disk).
+
+```xml
+<ItemGroup>
+  <PackageReference Include="MavLinkSharp" Version="2.0.0" />
+  <PackageReference Include="MavLinkSharp.Generators" Version="2.0.0"
+                    OutputItemType="Analyzer"
+                    ReferenceOutputAssembly="false"
+                    PrivateAssets="all" />
+</ItemGroup>
+
+<ItemGroup>
+  <!-- Root dialect to generate -->
+  <AdditionalFiles Include="Dialects\common.xml"
+                   MavLinkDialect="true"
+                   MavLinkDialectClass="CommonDialect"
+                   MavLinkDialectNamespace="MavLinkSharp.Generated" />
+
+  <!-- Included by common.xml; required for <include> resolution -->
+  <AdditionalFiles Include="Dialects\minimal.xml" />
+</ItemGroup>
+```
+
+Initialize from generated metadata (no runtime XML parsing required for the generated dialect):
+
+```cs
+using MavLinkSharp;
+using MavLinkSharp.Generated;
+
+MavLink.Initialize(new CommonDialect());
+// or: var context = CommonDialect.CreateContext();
+
+// Typed access
+if (Heartbeat.TryRead(frame, out var hb))
+{
+    Console.WriteLine($"type={hb.Type} mode={hb.BaseMode}");
+}
+
+var outgoing = new Heartbeat { Type = 6, Autopilot = 8, BaseMode = 81, CustomMode = 0, SystemStatus = 4, MavlinkVersion = 3 };
+Frame frameToSend = outgoing.ToFrame(systemId: 1, componentId: 1);
+```
+
+The runtime XML path remains the default and continues to work unchanged. Generated and runtime contexts can coexist (use separate `MavLinkContext` instances).
 
 ## Filtering Messages
 

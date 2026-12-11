@@ -3,8 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Xml;
-using System.Xml.Serialization;
+using System.Xml.Linq;
 
 namespace MavLinkSharp
 {
@@ -16,7 +15,7 @@ namespace MavLinkSharp
     {
         private readonly Dictionary<string, MavLink> _dialects = new Dictionary<string, MavLink>();
         private readonly object _initLock = new object();
-        
+
         /// <summary>
         /// The message and enum metadata for this context.
         /// </summary>
@@ -93,45 +92,50 @@ namespace MavLinkSharp
             }
         }
 
+        /// <summary>
+        /// Initializes the context using a compile-time generated dialect.
+        /// </summary>
+        /// <param name="dialect">The generated dialect.</param>
+        /// <param name="messageIds">Optional. A list of message IDs to include for parsing. If empty, all messages from the dialect are included.</param>
+        public void Initialize(IMavLinkGeneratedDialect dialect, params uint[] messageIds)
+        {
+            if (dialect == null) throw new ArgumentNullException(nameof(dialect));
+
+            lock (_initLock)
+            {
+                if (IsInitialized) return;
+
+                dialect.Register(this);
+                IncludeMessages(messageIds);
+                IsInitialized = true;
+            }
+        }
+
+        /// <summary>
+        /// Registers a compile-time generated dialect into this context.
+        /// </summary>
+        /// <param name="dialect">The generated dialect.</param>
+        /// <param name="messageIds">Optional. A list of message IDs to include for parsing. If empty, all messages from the dialect are included.</param>
+        public void Register(IMavLinkGeneratedDialect dialect, params uint[] messageIds)
+        {
+            if (dialect == null) throw new ArgumentNullException(nameof(dialect));
+
+            lock (_initLock)
+            {
+                dialect.Register(this);
+                IncludeMessages(messageIds);
+                IsInitialized = true;
+            }
+        }
+
         private Dictionary<string, MavLink> Deserialize(string dialectPath)
         {
-            if (!File.Exists(dialectPath))
-            {
-                // Try relative to Dialects folder
-                var altPath = Path.Combine("Dialects", dialectPath);
-                if (File.Exists(altPath))
-                {
-                    dialectPath = altPath;
-                }
-                else
-                {
-                    // Try relative to AppContext.BaseDirectory/Dialects
-                    altPath = Path.Combine(AppContext.BaseDirectory, "Dialects", dialectPath);
-                    if (File.Exists(altPath))
-                    {
-                        dialectPath = altPath;
-                    }
-                    else
-                    {
-                        throw new FileNotFoundException($"{dialectPath} not found (searched locally and in {altPath}).");
-                    }
-                }
-            }
-
-            var dialectFileName = Path.GetFileName(dialectPath);
+            var resolved = ResolveDialectPath(dialectPath);
+            var dialectFileName = Path.GetFileName(resolved);
 
             if (!_dialects.ContainsKey(dialectFileName))
             {
-#if NET10_0_OR_GREATER
-                var dialect = LoadDialectAot(dialectPath);
-#else
-                using var reader = new StreamReader(dialectPath);
-                var xmlContent = reader.ReadToEnd();
-                using var stream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(xmlContent));
-                var serializer = new XmlSerializer(typeof(MavLink));
-                var dialect = (MavLink)serializer.Deserialize(stream);
-                TransformMessageExtensions(xmlContent, dialect);
-#endif
+                var dialect = LoadDialect(resolved);
 
                 foreach (var include in dialect.Includes)
                 {
@@ -144,172 +148,152 @@ namespace MavLinkSharp
             return _dialects;
         }
 
-#if NET10_0_OR_GREATER
-        private MavLink LoadDialectAot(string path)
+        private static string ResolveDialectPath(string dialectPath)
         {
-            var dialect = new MavLink();
-            using var reader = XmlReader.Create(path);
-            
-            while (reader.Read())
-            {
-                if (reader.NodeType != XmlNodeType.Element) continue;
+            if (File.Exists(dialectPath)) return dialectPath;
 
-                switch (reader.Name)
-                {
-                    case "include":
-                        dialect.Includes.Add(reader.ReadElementContentAsString());
-                        break;
-                    case "version":
-                        dialect.Version = reader.ReadElementContentAsString();
-                        break;
-                    case "dialect":
-                        dialect.Dialect = reader.ReadElementContentAsString();
-                        break;
-                    case "enum":
-                        dialect.Enums.Add(ReadEnum(reader));
-                        break;
-                    case "message":
-                        dialect.Messages.Add(ReadMessage(reader));
-                        break;
-                }
+            var altPath = Path.Combine("Dialects", dialectPath);
+            if (File.Exists(altPath)) return altPath;
+
+            altPath = Path.Combine(AppContext.BaseDirectory, "Dialects", dialectPath);
+            if (File.Exists(altPath)) return altPath;
+
+            throw new FileNotFoundException($"{dialectPath} not found (searched locally and in {altPath}).");
+        }
+
+        private static MavLink LoadDialect(string path)
+        {
+            var doc = XDocument.Load(path, LoadOptions.None);
+            var root = doc.Root ?? throw new InvalidOperationException("Missing mavlink root element.");
+            var dialect = new MavLink
+            {
+                Version = (string?)root.Element("version"),
+                Dialect = (string?)root.Element("dialect"),
+            };
+
+            foreach (var include in root.Elements("include"))
+            {
+                var value = (include.Value ?? string.Empty).Trim();
+                if (value.Length > 0) dialect.Includes.Add(value);
             }
+
+            foreach (var enumEl in root.Elements("enums").Elements("enum"))
+            {
+                dialect.Enums.Add(ReadEnum(enumEl));
+            }
+
+            foreach (var msgEl in root.Elements("messages").Elements("message"))
+            {
+                dialect.Messages.Add(ReadMessage(msgEl));
+            }
+
             return dialect;
         }
 
-        private Enum ReadEnum(XmlReader reader)
+        private static Enum ReadEnum(XElement enumEl)
         {
-            var @enum = new Enum { Name = reader.GetAttribute("name")! };
-            var bitmask = reader.GetAttribute("bitmask");
-            if (bool.TryParse(bitmask, out var isBitmask)) @enum.Bitmask = isBitmask;
-
-            if (reader.IsEmptyElement) return @enum;
-
-            while (reader.Read())
+            var e = new Enum
             {
-                if (reader.NodeType == XmlNodeType.EndElement && reader.Name == "enum") break;
-                if (reader.NodeType != XmlNodeType.Element) continue;
+                Name = (string?)enumEl.Attribute("name") ?? string.Empty,
+                Description = ((string?)enumEl.Element("description") ?? string.Empty).Trim(),
+                Bitmask = string.Equals((string?)enumEl.Attribute("bitmask"), "true", StringComparison.OrdinalIgnoreCase),
+            };
 
-                switch (reader.Name)
-                {
-                    case "description":
-                        @enum.Description = reader.ReadElementContentAsString();
-                        break;
-                    case "entry":
-                        @enum.Entries.Add(ReadEntry(reader));
-                        break;
-                }
+            foreach (var entryEl in enumEl.Elements("entry"))
+            {
+                e.Entries.Add(ReadEntry(entryEl));
             }
-            return @enum;
+
+            return e;
         }
 
-        private Entry ReadEntry(XmlReader reader)
+        private static Entry ReadEntry(XElement entryEl)
         {
-            var entry = new Entry { Name = reader.GetAttribute("name")! };
-            var valStr = reader.GetAttribute("value");
-            if (long.TryParse(valStr, out var val)) entry.Value = val;
-
-            if (reader.IsEmptyElement) return entry;
-
-            while (reader.Read())
+            var entry = new Entry
             {
-                if (reader.NodeType == XmlNodeType.EndElement && reader.Name == "entry") break;
-                if (reader.NodeType != XmlNodeType.Element) continue;
+                Name = (string?)entryEl.Attribute("name") ?? string.Empty,
+                Description = ((string?)entryEl.Element("description") ?? string.Empty).Trim(),
+            };
 
-                if (reader.Name == "description")
-                    entry.Description = reader.ReadElementContentAsString();
-            }
+            var valStr = (string?)entryEl.Attribute("value");
+            if (TryParseLongFlexible(valStr, out var val)) entry.Value = val;
             return entry;
         }
 
-        private Message ReadMessage(XmlReader reader)
+        private static Message ReadMessage(XElement msgEl)
         {
-            var msg = new Message { Name = reader.GetAttribute("name")! };
-            var idStr = reader.GetAttribute("id");
+            var msg = new Message
+            {
+                Name = (string?)msgEl.Attribute("name") ?? string.Empty,
+                Description = ((string?)msgEl.Element("description") ?? string.Empty).Trim(),
+            };
+
+            var idStr = (string?)msgEl.Attribute("id");
             if (uint.TryParse(idStr, out var id)) msg.Id = id;
 
-            if (reader.IsEmptyElement) return msg;
-
             bool inExtensions = false;
-            while (reader.Read())
+            foreach (var node in msgEl.Elements())
             {
-                if (reader.NodeType == XmlNodeType.EndElement && reader.Name == "message") break;
-                if (reader.NodeType != XmlNodeType.Element) continue;
-
-                switch (reader.Name)
+                if (node.Name.LocalName == "extensions")
                 {
-                    case "description":
-                        msg.Description = reader.ReadElementContentAsString();
-                        break;
-                    case "extensions":
-                        inExtensions = true;
-                        break;
-                    case "field":
-                        var field = ReadField(reader);
-                        field.Extended = inExtensions;
-                        msg.Fields.Add(field);
-                        break;
+                    inExtensions = true;
+                    continue;
                 }
+
+                if (node.Name.LocalName != "field") continue;
+                msg.Fields.Add(ReadField(node, inExtensions));
             }
+
             return msg;
         }
 
-        private Field ReadField(XmlReader reader)
+        private static Field ReadField(XElement fieldEl, bool extended)
         {
             var field = new Field
             {
-                Name = reader.GetAttribute("name")!,
-                Type = reader.GetAttribute("type")!,
-                Enum = reader.GetAttribute("enum"),
-                Units = reader.GetAttribute("units"),
-                Display = reader.GetAttribute("display"),
-                PrintFormat = reader.GetAttribute("print_format"),
-                Default = reader.GetAttribute("default"),
-                Invalid = reader.GetAttribute("invalid")
+                Name = (string?)fieldEl.Attribute("name") ?? string.Empty,
+                Type = (string?)fieldEl.Attribute("type") ?? string.Empty,
+                Enum = (string?)fieldEl.Attribute("enum"),
+                Units = (string?)fieldEl.Attribute("units"),
+                Display = (string?)fieldEl.Attribute("display"),
+                PrintFormat = (string?)fieldEl.Attribute("print_format"),
+                Default = (string?)fieldEl.Attribute("default"),
+                Invalid = (string?)fieldEl.Attribute("invalid"),
+                TagBody = (fieldEl.Value ?? string.Empty).Trim(),
+                Extended = extended,
             };
-            
-            var instance = reader.GetAttribute("instance");
-            if (bool.TryParse(instance, out var isInstance)) field.Instance = isInstance;
 
-            if (reader.IsEmptyElement) return field;
-            
-            // Just move to the end of the field tag without consuming next elements
-            while (reader.Read())
-            {
-                if (reader.NodeType == XmlNodeType.EndElement && reader.Name == "field") break;
-                if (reader.NodeType == XmlNodeType.Text) field.TagBody = reader.Value;
-            }
+            var instance = (string?)fieldEl.Attribute("instance");
+            if (bool.TryParse(instance, out var isInstance)) field.Instance = isInstance;
             return field;
         }
-#endif
 
-#if !NET10_0_OR_GREATER
-        private void TransformMessageExtensions(string xmlContent, MavLink dialect)
+        private static bool TryParseLongFlexible(string? s, out long value)
         {
-            var xmldoc = new XmlDocument();
-            xmldoc.LoadXml(xmlContent);
-            var messageNodes = xmldoc.GetElementsByTagName("message");
-
-            foreach (XmlNode messageNode in messageNodes)
+            value = 0;
+            if (string.IsNullOrWhiteSpace(s)) return false;
+            s = s!.Trim();
+            bool negative = s.StartsWith("-", StringComparison.Ordinal);
+            var t = negative ? s.Substring(1) : s;
+            var style = System.Globalization.NumberStyles.Integer;
+            if (t.StartsWith("0x", StringComparison.OrdinalIgnoreCase))
             {
-                var extensionElementFound = false;
-                for (var i = 0; i < messageNode.ChildNodes.Count; i++)
-                {
-                    if (extensionElementFound)
-                    {
-                        var messageName = messageNode.Attributes["name"].Value;
-                        var message = dialect.Messages.Single(x => x.Name == messageName);
-                        var extendedFieldName = messageNode.ChildNodes[i].Attributes["name"].Value;
-                        var field = message.Fields.Single(x => x.Name == extendedFieldName);
-                        field.Extended = true;
-                    }
-                    else if (messageNode.ChildNodes[i].Name == "extensions")
-                    {
-                        extensionElementFound = true;
-                    }
-                }
+                style = System.Globalization.NumberStyles.AllowHexSpecifier;
+                t = t.Substring(2);
             }
+            if (!ulong.TryParse(t, style, System.Globalization.CultureInfo.InvariantCulture, out var uv))
+                return false;
+            if (negative)
+            {
+                if (uv > (ulong)long.MaxValue + 1) { value = long.MinValue; return true; }
+                value = unchecked(-(long)uv);
+            }
+            else
+            {
+                value = uv > long.MaxValue ? unchecked((long)uv) : (long)uv;
+            }
+            return true;
         }
-#endif
 
         /// <summary>
         /// Include specific message IDs for parsing in this context.
